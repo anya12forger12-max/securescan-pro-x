@@ -11,7 +11,7 @@
   "dependencies": {
     "@gp/config": "*",
     "@fastify/cors": "^11.4.3",
-    "@fastify/jwt": "^10.2.8",
+    "@fastify/jwt": "^10.2.9",
     "@gp/event-bus": "*",
     "@gp/shared-types": "*",
     "fastify": "^5.2.1",
