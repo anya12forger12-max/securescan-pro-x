@@ -104,11 +104,23 @@ function CrashStage() {
           Cash out now
         </button>
       )}
+      {myBet?.status === 'pending' && (
+        <p className="crash-result pending">Stake pending — wallet is reconciling. Retry the same stake if the service asks.</p>
+      )}
+      {myBet?.status === 'cashing_out' && (
+        <p className="crash-result pending">Cash-out in progress — the payout is being reconciled.</p>
+      )}
+      {myBet?.status === 'refunding' && (
+        <p className="crash-result pending">Stake refund in progress — this bet will not be settled as a win.</p>
+      )}
       {myBet?.status === 'cashed_out' && (
         <p className="crash-result win">Cashed out at {Number(myBet.cashout_at).toFixed(2)}x — payout {Number(myBet.payout ?? 0).toFixed(2)}</p>
       )}
       {myBet?.status === 'lost' && (
         <p className="crash-result loss">Crashed at {Number(round.crashPoint ?? 0).toFixed(2)}x — stake lost. Better luck next flight.</p>
+      )}
+      {myBet?.status === 'refunded' && (
+        <p className="crash-result pending">Stake refunded — the wager was cancelled safely.</p>
       )}
 
       {history.length > 0 && (

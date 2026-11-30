@@ -44,7 +44,11 @@ executed by the platform. Their playable ideas are now implemented natively:
 * `services/crash` replaces the missing scoring backend that previously forced
   `game-engine` to reject `crash` sessions. Rounds commit to a seed hash before
   betting and reveal the seed and crash point afterwards; `GET
-  /v1/crash/rounds/:id` includes a verification proof.
+  /v1/crash/rounds/:id` includes a versioned verification proof. The algorithm
+  is `sha256-hmac-roundid-v1`: HMAC-SHA-256(server seed, round UUID) supplies a
+  uniform value, then a house-edge and maximum-multiplier transform produces the
+  crash point. `POST /v1/fairness/verify` recomputes it from public inputs;
+  `POST /v1/crash/fairness/verify` is the namespaced alias.
 * Stakes use the new atomic `POST /internal/wallet/debit` endpoint. Cash-outs
   use the existing idempotent credit path with keys derived from the persisted
   bet claim, so an ambiguous response replays the original wallet transaction
@@ -571,6 +575,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/jso
   -d '{"amount":10,"autoCashout":2,"sessionId":"<session-id>"}' \
   http://localhost:3000/v1/crash/rounds/<round-id>/bets
 
+# `autoCashout` must be <= that round's maxMultiplier; unreachable targets are rejected.
+
 # Withdraw before the crash; the service computes the authoritative multiplier.
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{}' http://localhost:3000/v1/crash/rounds/<round-id>/cashout
@@ -578,11 +584,46 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/jso
 # After the round: seed, crash point and verification proof are public.
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/v1/crash/rounds/<round-id>
 
+# `myBet.status` may be `pending`, `cashing_out` or `refunding` while the wallet
+# reconciles an ambiguous response; retry the original request rather than
+# starting a second wager.
+
 # Paper-only replay of the vendored bot strategies (no real stakes).
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"seed":"demo","rounds":1000,"stake":10,"target":2}' \
   http://localhost:3000/v1/crash/strategy-lab/run
 ```
+
+Fairness can be checked without service credentials. Copy `serverSeed`,
+`houseEdge`, `maxMultiplier` and the round `id` from a finished round's proof,
+then pass the published `crashPoint` to ask whether it matches the committed
+algorithm:
+
+```bash
+curl -X POST http://localhost:3000/v1/fairness/verify \
+  -H 'content-type: application/json' \
+  -d '{"serverSeed":"<revealed seed>","roundId":"<round UUID>","houseEdge":0.02,"maxMultiplier":100,"crashPoint":2.34}'
+```
+
+The same handler is available at `/v1/crash/fairness/verify`. The response names `algorithm: "sha256-hmac-roundid-v1"`, returns the expected
+`seedHash` and `crashPoint`, and includes `valid` when a `crashPoint` was
+supplied. Omit `crashPoint` to compute a point from arbitrary inputs.
+
+### Aviator document parity
+
+The local Aviator-style PDFs are design references, not executable contracts.
+This platform implements the parts that fit its own wallet, auth and service
+model: commit/reveal seeds, a public recomputation endpoint, an exponential
+flight curve, manual cash-out, an optional auto cash-out, one stake per player
+per round, round history, a paper-only strategy lab, and crash leaderboard /
+tournament categories.
+
+It deliberately does **not** implement player-supplied client seeds or the
+PDFs' example `hmac-sha256-v1` formula (which the documents themselves call a
+common pattern, not Spribe's exact formula), dual-panel double bets, an auto-bet
+scheduler, or operator launch/wallet callback APIs. A bot strategy is replayed
+only against this platform's paper generator; no external betting site is
+contacted.
 
 ## Validation
 
@@ -595,8 +636,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/jso
 - `npm audit --omit=dev` — reports 0 vulnerabilities with the pinned
   `@fastify/jwt` 10.x and `zod` 4.x dependency set.
 - `npm run smoke` — gateway liveness, aggregate `/ready`, auth flow, crash round
-  feed and the paper-only strategy lab through the gateway. Run it after
-  `docker compose up -d --build`.
+  feed, public fairness recomputation and the paper-only strategy lab through
+  the gateway. Run it after `docker compose up -d --build`.
 
 ## Known gaps
 

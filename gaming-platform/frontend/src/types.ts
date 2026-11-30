@@ -200,7 +200,7 @@ export interface CrashBet {
   auto_cashout: string | null;
   cashout_at: string | null;
   payout: string | null;
-  status: "active" | "cashed_out" | "lost" | "cancelled" | "refunded";
+  status: "pending" | "active" | "refunding" | "cashing_out" | "cashed_out" | "lost" | "cancelled" | "refunded";
   created_at: string;
   settled_at?: string | null;
 }

@@ -205,6 +205,12 @@ $muted: #78A0D0;
     color: $hot-pink;
     border: 1px solid rgba(255, 0, 168, 0.2);
   }
+
+  &.pending {
+    background: rgba(0, 245, 255, 0.06);
+    color: #00f5ff;
+    border: 1px solid rgba(0, 245, 255, 0.2);
+  }
 }
 
 /* Board state shared by Codenames and Pictionary */

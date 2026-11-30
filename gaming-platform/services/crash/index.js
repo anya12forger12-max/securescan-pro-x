@@ -1890,6 +1890,14 @@ app.post("/v1/crash/rounds/:id/bets", async (req, reply) => {
   if (round.status !== "betting")
     return deny(reply, 409, AV.NOT_IN_BETTING_PHASE, "betting is closed for this round");
 
+  // The static schema allows the fleet-wide ceiling, but an individual round
+  // can be configured lower. Reject an unreachable target here instead of
+  // accepting a stake whose auto cash-out can never fire.
+  const { maxMultiplier } = roundConfig(round);
+  if (autoCashout !== undefined && autoCashout > maxMultiplier)
+    return deny(reply, 400, ERROR_CODES.VALIDATION_ERROR,
+      `auto cash-out ${autoCashout} exceeds this round's maximum multiplier ${maxMultiplier}`);
+
   // Claim the request before any money moves so an interrupted reply can be
   // reconciled against the same bet claim on retry.
   await markRequestPending(userId, requestId, "bet");

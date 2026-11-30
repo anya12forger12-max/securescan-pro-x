@@ -118,7 +118,7 @@ export default function Bet() {
           />
         </label>
         <button className="primary-button" type="button" onClick={() => void makeSession()}>
-          Create session
+          {kind === 'crash' ? 'Create crash scoring session' : 'Create session'}
         </button>
         <button
           className="ghost-button"
@@ -215,8 +215,10 @@ export default function Bet() {
             </button>
           </div>
           <p className="hint">
-            Stakes are debited from your platform wallet. The original betting bot is preserved as a
-            paper-only strategy lab below — it never contacts an external site.
+            Stakes are debited from your platform wallet. Create a crash scoring session first:
+            only a 2x-or-better cash-out inside an ended crash session can post to the leaderboard.
+            The original betting bot is preserved as a paper-only strategy lab below — it never
+            contacts an external site.
           </p>
           <div className="inline-form">
             <input
