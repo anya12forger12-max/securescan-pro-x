@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 
 const baseUrl = (process.env.GATEWAY_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 const results = [];
@@ -50,6 +50,7 @@ const fairness = await request("crash fairness verify", "/v1/fairness/verify", {
   body: JSON.stringify({
     serverSeed: fairnessServerSeed,
     roundId: fairnessRoundId,
+    seedHash: createHash("sha256").update(fairnessServerSeed).digest("hex"),
     crashPoint: fairnessPoint,
   }),
 });
