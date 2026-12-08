@@ -45,7 +45,7 @@ executed by the platform. Their playable ideas are now implemented natively:
   `game-engine` to reject `crash` sessions. Rounds commit to a seed hash before
   betting and reveal the seed and crash point afterwards; `GET
   /v1/crash/rounds/:id` includes a versioned verification proof. The algorithm
-  is `sha256-hmac-roundid-v1`: HMAC-SHA-256(server seed, round UUID) supplies a
+  is `hmac-sha256-v1`: HMAC-SHA-256(server seed, round UUID) supplies a
   uniform value, then a house-edge and maximum-multiplier transform produces the
   crash point. `POST /v1/fairness/verify` recomputes it from public inputs;
   `POST /v1/crash/fairness/verify` is the namespaced alias.
@@ -605,7 +605,7 @@ curl -X POST http://localhost:3000/v1/fairness/verify \
   -d '{"serverSeed":"<revealed seed>","roundId":"<round UUID>","houseEdge":0.02,"maxMultiplier":100,"crashPoint":2.34}'
 ```
 
-The same handler is available at `/v1/crash/fairness/verify`. The response names `algorithm: "sha256-hmac-roundid-v1"`, returns the expected
+The same handler is available at `/v1/crash/fairness/verify`. The response names `algorithm: "hmac-sha256-v1"`, returns the expected
 `seedHash` and `crashPoint`, and includes `valid` when a `crashPoint` was
 supplied. Omit `crashPoint` to compute a point from arbitrary inputs.
 

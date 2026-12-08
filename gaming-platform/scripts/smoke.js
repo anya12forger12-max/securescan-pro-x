@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 const baseUrl = (process.env.GATEWAY_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 const results = [];
 
-// Mirrors services/crash `sha256-hmac-roundid-v1` so the smoke run can prove
+// Mirrors services/crash `hmac-sha256-v1` so the smoke run can prove
 // the gateway exposes a recomputable fairness contract, not just a 200 response.
 function expectedCrashPoint(serverSeed, roundId, houseEdge = 0.02, maxMultiplier = 100) {
   const digest = createHmac("sha256", serverSeed).update(roundId).digest();
@@ -57,7 +57,7 @@ const fairness = await request("crash fairness verify", "/v1/fairness/verify", {
 results.push({
   label: "crash fairness proof",
   ok: fairness?.data?.valid === true
-    && fairness.data.algorithm === "sha256-hmac-roundid-v1"
+    && fairness.data.algorithm === "hmac-sha256-v1"
     && Math.abs(Number(fairness.data.crashPoint) - fairnessPoint) < 0.001,
   status: 200,
   body: fairness?.data ?? { message: "no fairness response" },

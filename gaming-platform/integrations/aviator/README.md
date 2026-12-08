@@ -10,7 +10,7 @@ build assets. The live, integrated implementation is the `crash` service in
 | Directory | Original fork | Upstream source | Role in the unified app |
 | --- | --- | --- | --- |
 | `bot/` | `anya12forger12-max/Aviator-Automated-Betika-Bot` | `Raccoon254/Aviator-Automated-Betika-Bot` | Betting-strategy reference. Its bankroll/Martingale ideas inspired `strategy-lab`, which plays **paper credits against our own crash API only** — it never contacts Betika or any external betting site. |
-| `crash-client/` | `anya12forger12-max/aviator-crash` | `Casino-Crash-Game/aviator-crash` | React/TypeScript crash client and Unity flight assets (`public/unity/*`). The commit/reveal round model and cash-out UX informed the platform's own frontend; the live algorithm is `sha256-hmac-roundid-v1`, not the upstream formula. The Unity bundle is kept as an optional visual asset. |
+| `crash-client/` | `anya12forger12-max/aviator-crash` | `Casino-Crash-Game/aviator-crash` | React/TypeScript crash client and Unity flight assets (`public/unity/*`). The commit/reveal round model and cash-out UX informed the platform's own frontend; the live algorithm is `hmac-sha256-v1`, not the upstream formula. The Unity bundle is kept as an optional visual asset. |
 | `bbc-micro-archive/` | `anya12forger12-max/aviator-source-code-bbc-micro` | `markmoxon/aviator-source-code-bbc-micro` | Historical 6502 source of Geoff Crammond's *Aviator*. Archived for provenance only; not part of the runtime. |
 | `win2x-casino-reference/` | `anya12forger12-max/Win2x` | `blancos13/Win2x` | PHP casino reference for the wider game catalogue (dice, flip, jackpot, wheel, PvP). Informs `GameTypes` and the tournament catalogue; no PHP is executed. |
 
