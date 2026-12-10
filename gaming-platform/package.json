@@ -16,6 +16,8 @@
     "migrate": "node scripts/migrate.js",
     "check": "node scripts/check.js",
     "smoke": "node scripts/smoke.js",
+    "operator:mock": "node scripts/operator-wallet-mock.js",
+    "operator:contract": "node scripts/operator-wallet-contract.js",
     "build": "node scripts/build.js",
     "typecheck": "node scripts/build.js --check",
     "validate:compose": "node scripts/validate-compose.js",

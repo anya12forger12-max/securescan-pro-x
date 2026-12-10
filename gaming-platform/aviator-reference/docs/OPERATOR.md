@@ -119,6 +119,14 @@ existing deterministic claim key, so retries never move money twice. A debit
 that times out is replayed with the same `txId`; a refund uses rollback rather
 than a fresh credit so a late debit cannot be applied afterwards.
 
+For local contract testing, `scripts/operator-wallet-mock.js` is a sample
+operator wallet implementing all four endpoints (in-memory balances,
+per-`txId` idempotency, signed responses) and
+`scripts/operator-wallet-contract.js` exercises it: signed debit/credit,
+duplicate-`txId` replay, rollback (including an unknown original), and
+rejection of forged signatures and stale timestamps. Run
+`npm run operator:contract` from `gaming-platform/`.
+
 ## Socket
 
 `GET /v1/ws?token=<session token>&v=1`. A `v` other than 1 is rejected during
