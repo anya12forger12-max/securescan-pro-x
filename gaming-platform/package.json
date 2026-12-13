@@ -18,6 +18,7 @@
     "smoke": "node scripts/smoke.js",
     "operator:mock": "node scripts/operator-wallet-mock.js",
     "operator:contract": "node scripts/operator-wallet-contract.js",
+    "demo:e2e": "node scripts/demo-mode-e2e.mjs",
     "build": "node scripts/build.js",
     "typecheck": "node scripts/build.js --check",
     "validate:compose": "node scripts/validate-compose.js",

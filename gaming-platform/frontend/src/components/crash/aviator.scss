@@ -153,6 +153,18 @@ $pink: #ff5fb0;
   flex-direction: column;
   align-items: flex-end;
 
+  .demo-badge {
+    margin-top: 2px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(245, 166, 35, 0.5);
+    background: rgba(245, 166, 35, 0.12);
+    color: #f5a623;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+  }
+
   small {
     color: $muted;
     font-size: 10px;

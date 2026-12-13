@@ -136,11 +136,11 @@ const DUMMY_PASSWORD_HASH = await hashPassword("timing-equalizer-password");
 // ---------------------------------------------------------------------------
 // Token helpers
 // ---------------------------------------------------------------------------
-const mintAccessToken = (user, ttlSeconds = env.JWT_EXPIRES_IN) => {
+const mintAccessToken = (user, ttlSeconds = env.JWT_EXPIRES_IN, extraClaims = {}) => {
   const jti = randomUUID();
   const ver = Number(user.token_version ?? 1);
   const token = jsonwebtoken.sign(
-    { userId: String(user.id), username: user.username, ver },
+    { userId: String(user.id), username: user.username, ver, ...extraClaims },
     normalizePem(env.JWT_PRIVATE_KEY),
     {
       algorithm: "RS256",
@@ -160,8 +160,8 @@ const mintAccessToken = (user, ttlSeconds = env.JWT_EXPIRES_IN) => {
 
 /** Persist the jti before returning the token. The gateway refuses any signed
  * token without a matching, unrevoked record at the current generation. */
-async function issueAccessToken(user, executor = pool, ttlSeconds = env.JWT_EXPIRES_IN) {
-  const issued = mintAccessToken(user, ttlSeconds);
+async function issueAccessToken(user, executor = pool, ttlSeconds = env.JWT_EXPIRES_IN, extraClaims = {}) {
+  const issued = mintAccessToken(user, ttlSeconds, extraClaims);
   await executor.query(
     `INSERT INTO auth_access_tokens (jti, user_id, token_version, expires_at)
      VALUES ($1, $2, $3, $4)`,
@@ -584,7 +584,15 @@ app.post("/internal/auth/session", async (req, reply) => {
   );
   if (privileged.rowCount)
     return deny(reply, 403, ERROR_CODES.FORBIDDEN, "operator sessions cannot target a privileged account");
-  const issued = await issueAccessToken(result.rows[0], pool, parsed.data.ttlSeconds);
+  const issued = await issueAccessToken(result.rows[0], pool, parsed.data.ttlSeconds, {
+    // Whitelisted launch metadata only: the gateway forwards `mode` so the game
+    // can isolate a demo session from the real wallet, and keeps the operator
+    // for reporting. Arbitrary metadata never becomes a token claim.
+    ...(parsed.data.metadata?.mode === "demo" ? { mode: "demo" } : {}),
+    ...(typeof parsed.data.metadata?.operatorId === "string"
+      ? { operatorId: parsed.data.metadata.operatorId }
+      : {}),
+  });
   return ok(reply, 201, {
     token: issued.token,
     jti: issued.jti,

@@ -728,6 +728,8 @@ export default function AviatorStage() {
   const t = useCallback<Translator>((key, vars) => translate(locale, key, vars), [locale]);
   const money = useCallback((value: number | string) => formatAmount(value, locale, currency), [locale, currency]);
   const availableBalance = Number(socketBalance?.amount ?? balance ?? 0);
+  // Launch-URL hint for the badge only; the backend trusts the token claim.
+  const demoMode = new URLSearchParams(window.location.search).get('mode') === 'demo';
 
   // Player-facing preferences are saved server-side when signed in so they
   // follow the account; local storage keeps sound usable before sign-in.
@@ -1211,6 +1213,7 @@ export default function AviatorStage() {
         <div className="aviator-balance">
           <small>{t('balance')}</small>
           <strong>{money(socketBalance?.amount ?? balance ?? 0)}</strong>
+          {demoMode && <span className="demo-badge">{t('demoMode')}</span>}
         </div>
         <nav>
           <label className="game-switch">

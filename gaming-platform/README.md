@@ -618,12 +618,20 @@ flight curve, manual cash-out, an optional auto cash-out, one stake per player
 per round, round history, a paper-only strategy lab, and crash leaderboard /
 tournament categories.
 
-It deliberately does **not** implement player-supplied client seeds or the
-PDFs' example `hmac-sha256-v1` formula (which the documents themselves call a
-common pattern, not Spribe's exact formula), dual-panel double bets, an auto-bet
-scheduler, or operator launch/wallet callback APIs. A bot strategy is replayed
-only against this platform's paper generator; no external betting site is
-contacted.
+It deliberately does **not** let players supply their own client seed for live
+rounds, and it does not claim to reproduce Spribe's proprietary formula: the
+live algorithm is `hmac-sha256-v1`, a public HMAC construction the documents
+themselves describe as a common pattern. The client-seed construction remains
+available for verifying legacy proofs.
+
+Everything else in the documents has a counterpart: dual-panel double bets, an
+auto-bet scheduler with stop rules, operator launch and signed operator wallet
+callbacks (with a mock server and contract test), demo mode backed by an
+isolated play-money ledger (`crash_demo_*`; it never touches the real wallet and
+is excluded from operator reports and top wins, with `DEMO_START_BALANCE`
+defaulting to 10,000), free-bet recording, chat, and leaderboard / tournament
+categories. A bot strategy is replayed only against this platform's paper
+generator; no external betting site is contacted.
 
 ## Validation
 
@@ -638,6 +646,10 @@ contacted.
 - `npm run smoke` — gateway liveness, aggregate `/ready`, auth flow, crash round
   feed, public fairness recomputation and the paper-only strategy lab through
   the gateway. Run it after `docker compose up -d --build`.
+- `npm run operator:contract` — starts the sample operator wallet
+  (`scripts/operator-wallet-mock.js`) and checks signed debit/credit, idempotent
+  `txId` replay, rollback (including an unknown original), and rejection of
+  forged signatures and stale timestamps.
 
 ## Known gaps
 

@@ -789,6 +789,7 @@ async function proxy(req, reply) {
     "x-roles",
     "x-permissions",
     "x-service-token",
+    "x-session-mode",
   ]) {
     delete headers[name];
   }
@@ -807,6 +808,9 @@ async function proxy(req, reply) {
   if (decoded) {
     headers["x-user-id"] = decoded.userId;
     if (typeof decoded.username === "string") headers["x-username"] = decoded.username;
+    // Only the exact demo marker is forwarded; it can only come from a token
+    // auth minted for an operator launch, never from the client.
+    if (decoded.mode === "demo") headers["x-session-mode"] = "demo";
   }
 
   // Peer-to-peer routes are authenticated by their capability token alone;

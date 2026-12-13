@@ -798,6 +798,74 @@ async function walletRequest(path, body, scopedTokenValue) {
   return payload?.data ?? payload;
 }
 
+// ---------------------------------------------------------------------------
+// Demo wallet: play money inside the provider.
+//
+// Auth marks a demo launch with `mode: demo` on the JWT and the gateway
+// forwards it as x-session-mode. Demo wagers share the round engine but never
+// touch the real wallet: debits, credits and refunds post to the isolated
+// crash_demo_* ledger, and operator reports filter them out.
+// ---------------------------------------------------------------------------
+const demoSession = (req) => req.headers["x-session-mode"] === "demo";
+const DEMO_START_BALANCE = Number(process.env.DEMO_START_BALANCE ?? 10000);
+
+async function demoWalletPost(kind, bet, amount, key) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO crash_demo_wallets (user_id) VALUES ($1)
+        ON CONFLICT (user_id) DO NOTHING`,
+      [bet.user_id],
+    );
+    // Lock the wallet before the replay check: concurrent posts for one player
+    // serialise here, so a replayed key always sees the committed original.
+    const wallet = await client.query(
+      `SELECT balance FROM crash_demo_wallets WHERE user_id = $1 FOR UPDATE`,
+      [bet.user_id],
+    );
+    const prior = await client.query(
+      `SELECT balance_after FROM crash_demo_transactions WHERE idempotency_key = $1`,
+      [key],
+    );
+    if (prior.rowCount) {
+      await client.query("COMMIT");
+      return { transaction: { idempotency_key: key }, balance: Number(prior.rows[0].balance_after) };
+    }
+    const balance = Number(wallet.rows[0].balance);
+    const after = Math.round((balance + (kind === "debit" ? -amount : amount)) * 100) / 100;
+    if (after < 0) {
+      await client.query("ROLLBACK");
+      throw new WalletRequestError("insufficient demo balance", 402, "INSUFFICIENT_FUNDS");
+    }
+    await client.query(
+      `UPDATE crash_demo_wallets SET balance = $2, updated_at = now() WHERE user_id = $1`,
+      [bet.user_id, after],
+    );
+    await client.query(
+      `INSERT INTO crash_demo_transactions
+        (idempotency_key, user_id, bet_id, round_id, kind, amount, balance_after)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [key, bet.user_id, bet.id, bet.round_id, kind, amount, after],
+    );
+    await client.query("COMMIT");
+    return { transaction: { idempotency_key: key }, balance: after };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function demoWalletBalance(userId) {
+  const result = await pool.query(
+    `SELECT balance, currency FROM crash_demo_wallets WHERE user_id = $1`, [userId],
+  );
+  if (!result.rowCount) return { amount: toMoney(DEMO_START_BALANCE), currency: "INR" };
+  return { amount: toMoney(result.rows[0].balance), currency: result.rows[0].currency };
+}
+
 // Each direction gets its own capability token; the shared token remains the
 // fallback until the wallet/gateway deployment switches to the scoped ones.
 const debitToken = () => env.WALLET_DEBIT_SERVICE_TOKEN ?? env.WALLET_SERVICE_TOKEN;
@@ -817,25 +885,29 @@ const creditKey = (bet) => `crash-credit-${walletClaimId(bet)}`;
 const refundKey = (bet) => `crash-refund-${walletClaimId(bet)}`;
 
 const walletDebit = (bet) =>
-  walletIdempotent(() => walletRequest("/internal/wallet/debit", {
-    userId: bet.user_id,
-    amount: Number(bet.amount),
-    referenceType: "crash_bet",
-    referenceId: bet.round_id,
-    betId: bet.id,
-    idempotencyKey: debitKey(bet),
-  }, debitToken()));
+  bet.demo
+    ? demoWalletPost("debit", bet, Number(bet.amount), debitKey(bet))
+    : walletIdempotent(() => walletRequest("/internal/wallet/debit", {
+        userId: bet.user_id,
+        amount: Number(bet.amount),
+        referenceType: "crash_bet",
+        referenceId: bet.round_id,
+        betId: bet.id,
+        idempotencyKey: debitKey(bet),
+      }, debitToken()));
 
 const walletCredit = (bet, payout = Number(bet.payout)) =>
-  walletIdempotent(() => walletRequest("/internal/wallet/credit", {
-    userId: bet.user_id,
-    amount: payout,
-    type: "win",
-    referenceType: "crash_bet",
-    referenceId: bet.id,
-    roundId: bet.round_id,
-    idempotencyKey: creditKey(bet),
-  }, winToken()));
+  bet.demo
+    ? demoWalletPost("credit", bet, payout, creditKey(bet))
+    : walletIdempotent(() => walletRequest("/internal/wallet/credit", {
+        userId: bet.user_id,
+        amount: payout,
+        type: "win",
+        referenceType: "crash_bet",
+        referenceId: bet.id,
+        roundId: bet.round_id,
+        idempotencyKey: creditKey(bet),
+      }, winToken()));
 
 /** Duplicate/refunded stakes must not be booked as wins. Refunds are credits,
  * so they use the win capability with a distinct, idempotent key. The wallet
@@ -843,21 +915,24 @@ const walletCredit = (bet, payout = Number(bet.payout)) =>
  * 'crash_refund' and the key starts with 'crash-refund-' — all three are fixed
  * below, so the scoped token is safe to send here. */
 const walletRefund = (bet) =>
-  walletIdempotent(() => walletRequest("/internal/wallet/credit", {
-    userId: bet.user_id,
-    amount: Number(bet.amount),
-    type: "adjustment",
-    referenceType: "crash_refund",
-    referenceId: bet.id,
-    roundId: bet.round_id,
-    originalTxId: debitKey(bet),
-    idempotencyKey: refundKey(bet),
-  }, winToken()));
+  bet.demo
+    ? demoWalletPost("refund", bet, Number(bet.amount), refundKey(bet))
+    : walletIdempotent(() => walletRequest("/internal/wallet/credit", {
+        userId: bet.user_id,
+        amount: Number(bet.amount),
+        type: "adjustment",
+        referenceType: "crash_refund",
+        referenceId: bet.id,
+        roundId: bet.round_id,
+        originalTxId: debitKey(bet),
+        idempotencyKey: refundKey(bet),
+      }, winToken()));
 
 /** Read-only balance lookup used by snapshots and balance events. A wallet
  * outage must not break the game protocol, so failures return null here. */
-async function walletBalance(userId, authorization) {
+async function walletBalance(userId, authorization, demo = false) {
   try {
+    if (demo) return await demoWalletBalance(userId);
     if (env.OPERATOR_WALLET_URL && env.OPERATOR_WALLET_SECRET) {
       const result = await operatorWalletRequest("/internal/wallet/balance", {
         idempotencyKey: randomUUID(), userId,
@@ -1081,7 +1156,7 @@ async function startRound(id) {
 //   * all wallet keys are deterministic per bet, so retries never double-pay.
 // ---------------------------------------------------------------------------
 
-async function reserveBet(roundId, userId, amount, autoCashout, sessionId, panel = 1, maxBet = env.MAX_BET) {
+async function reserveBet(roundId, userId, amount, autoCashout, sessionId, panel = 1, maxBet = env.MAX_BET, demo = false) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -1164,11 +1239,11 @@ async function reserveBet(roundId, userId, amount, autoCashout, sessionId, panel
     const betId = randomUUID();
     const inserted = await client.query(
       `INSERT INTO crash_bets
-        (id, round_id, session_id, user_id, panel, amount, auto_cashout, idempotency_key, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+        (id, round_id, session_id, user_id, panel, amount, auto_cashout, idempotency_key, status, demo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
        ON CONFLICT (round_id, user_id, panel) DO NOTHING RETURNING *`,
       [betId, roundId, sessionId ?? null, userId, panel, toMoney(amount),
-        autoCashout === undefined ? null : autoCashout.toFixed(2), `crash-bet-${betId}`],
+        autoCashout === undefined ? null : autoCashout.toFixed(2), `crash-bet-${betId}`, demo],
     );
     if (!inserted.rowCount) {
       // A concurrent request won the insert race; read its committed claim.
@@ -1741,7 +1816,7 @@ async function placeAutoBets(round) {
       continue;
     }
     if (Number.isFinite(Number(rules.balanceBelow)) && Number(rules.balanceBelow) > 0) {
-      const balance = await walletBalance(session.user_id, null);
+      const balance = await walletBalance(session.user_id, null, session.demo === true);
       if (balance && Number(balance.amount) < Number(rules.balanceBelow)) {
         await stopAutoSession(session, "balance_below");
         continue;
@@ -1761,7 +1836,7 @@ async function placeAutoBets(round) {
       reserved = await reserveBet(
         round.id, session.user_id, Number(session.stake),
         session.auto_cashout === null ? undefined : Number(session.auto_cashout),
-        undefined, session.panel, limits.maxBet,
+        undefined, session.panel, limits.maxBet, session.demo === true,
       );
     } catch (err) {
       app.log.warn({ err, sessionId: session.id }, "auto-bet reservation failed");
@@ -1860,6 +1935,9 @@ app.post("/v1/crash/rounds/:id/bets", async (req, reply) => {
   if (!parsed.success)
     return deny(reply, 422, AV.VALIDATION_FAILED, JSON.stringify(parsed.error.flatten()));
   const { amount, autoCashout, sessionId, panel, requestId } = parsed.data;
+  // Demo play never anchors a game session, so it cannot claim leaderboard
+  // points even if the client sends one.
+  const demo = demoSession(req);
   const prior = await replayRequest(userId, requestId, "bet");
   if (prior && !prior.pending) {
     reply.header("x-idempotent-replay", "1");
@@ -1903,7 +1981,7 @@ app.post("/v1/crash/rounds/:id/bets", async (req, reply) => {
   await markRequestPending(userId, requestId, "bet");
   // Reservation and status guard are one DB transaction; the wallet debit
   // follows only once the bet row is durably committed as `pending`.
-  const reserved = await reserveBet(round.id, userId, amount, autoCashout, sessionId, panel, limits.maxBet);
+  const reserved = await reserveBet(round.id, userId, amount, autoCashout, demo ? null : sessionId, panel, limits.maxBet, demo);
   if (reserved.error) return deny(reply, ...reserved.error);
   let bet = reserved.bet;
 
@@ -2109,7 +2187,7 @@ app.get("/v1/crash/snapshot", async (req, reply) => {
     myBets = bets.rows;
   }
   const [balance, limits] = await Promise.all([
-    userId ? walletBalance(userId, req.headers.authorization) : Promise.resolve(null),
+    userId ? walletBalance(userId, req.headers.authorization, demoSession(req)) : Promise.resolve(null),
     effectiveLimits(userId),
   ]);
   return ok(reply, 200, {
@@ -2283,14 +2361,14 @@ app.get("/v1/crash/stats/top", async (req, reply) => {
   const wins = await pool.query(
     `SELECT b.user_id, b.payout, b.cashout_at, b.round_id
       FROM crash_bets b JOIN crash_rounds r ON r.id = b.round_id
-      WHERE b.status = 'cashed_out' AND b.created_at > now() - ($2 * INTERVAL '1 hour')
+      WHERE b.status = 'cashed_out' AND b.demo = false AND b.created_at > now() - ($2 * INTERVAL '1 hour')
       ORDER BY b.payout DESC LIMIT $1`,
     [limit, period === "day" ? 24 : period === "month" ? 720 : 8760],
   );
   const multipliers = await pool.query(
     `SELECT b.user_id, b.cashout_at, b.round_id
       FROM crash_bets b JOIN crash_rounds r ON r.id = b.round_id
-      WHERE b.status = 'cashed_out' AND b.created_at > now() - ($2 * INTERVAL '1 hour')
+      WHERE b.status = 'cashed_out' AND b.demo = false AND b.created_at > now() - ($2 * INTERVAL '1 hour')
       ORDER BY b.cashout_at DESC LIMIT $1`,
     [limit, period === "day" ? 24 : period === "month" ? 720 : 8760],
   );
@@ -2435,13 +2513,14 @@ app.post("/v1/crash/auto", async (req, reply) => {
     return deny(reply, 422, "BET_LIMIT_EXCEEDED", "bet amount out of range");
   await pool.query(
     `INSERT INTO crash_auto_sessions
-       (user_id, panel, stake, auto_cashout, rounds_left, stop_rules, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'active')
+       (user_id, panel, stake, auto_cashout, rounds_left, stop_rules, status, demo)
+     VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)
      ON CONFLICT (user_id, panel) DO UPDATE SET
        stake = EXCLUDED.stake, auto_cashout = EXCLUDED.auto_cashout,
        rounds_left = EXCLUDED.rounds_left, stop_rules = EXCLUDED.stop_rules,
-       status = 'active', last_round_id = NULL, updated_at = now()`,
-    [userId, panel, toMoney(amount), autoCashout?.toFixed(2) ?? null, rounds, JSON.stringify(stopRules)],
+       status = 'active', last_round_id = NULL, updated_at = now(),
+       demo = EXCLUDED.demo`,
+    [userId, panel, toMoney(amount), autoCashout?.toFixed(2) ?? null, rounds, JSON.stringify(stopRules), demoSession(req)],
   );
   return ok(reply, 201, {
     session: {
@@ -2495,7 +2574,7 @@ app.get("/v1/crash/me", async (req, reply) => {
   if (!userId)
     return deny(reply, 401, ERROR_CODES.UNAUTHORIZED, "missing or invalid user context");
   const [balance, limits] = await Promise.all([
-    walletBalance(userId, req.headers.authorization),
+    walletBalance(userId, req.headers.authorization, demoSession(req)),
     effectiveLimits(userId),
   ]);
   return ok(reply, 200, {
@@ -2526,11 +2605,8 @@ app.post("/v1/crash/operator/launch", async (req, reply) => {
   if (!parsed.success)
     return deny(reply, 422, AV.VALIDATION_FAILED, JSON.stringify(parsed.error.flatten()));
   const input = parsed.data;
-  // A demo session must never move real money. This deployment has no separate
-  // play-money ledger, so fail closed instead of pretending the mode isolates
-  // the wallet. Operators needing demo play must integrate one first.
-  if (input.mode === "demo")
-    return deny(reply, 403, AV.PLAYER_BLOCKED, "demo sessions are not enabled on this deployment");
+  // Demo sessions never move real money: their wagers post to the isolated
+  // play-money ledger (crash_demo_*), never to the operator or wallet service.
   const session = await mintOperatorSession(input.playerId, {
     operatorId: input.operatorId,
     playerId: input.playerId,
@@ -2546,6 +2622,9 @@ app.post("/v1/crash/operator/launch", async (req, reply) => {
   launch.searchParams.set("token", session.token);
   launch.searchParams.set("v", String(PROTOCOL_VERSION));
   launch.searchParams.set("lang", input.language);
+  // The client shows a demo badge from this hint; the token claim stays the
+  // only thing the backend trusts.
+  if (input.mode === "demo") launch.searchParams.set("mode", "demo");
   if (input.returnUrl) launch.searchParams.set("returnUrl", input.returnUrl);
   await publish("crash.operator_launch", {
     operatorId: input.operatorId, playerId: input.playerId, mode: input.mode,
@@ -2583,7 +2662,8 @@ app.get("/v1/crash/operator/players/:playerId/bets", async (req, reply) => {
   const limit = boundedInt(req.query.limit, 50, 1, 200);
   const result = await pool.query(
     `SELECT id, round_id, panel, amount, auto_cashout, cashout_at, payout, status, created_at, settled_at
-      FROM crash_bets WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      FROM crash_bets WHERE user_id = $1 AND demo = false
+      ORDER BY created_at DESC LIMIT $2`,
     [req.params.playerId, limit],
   );
   return ok(reply, 200, { items: result.rows });

@@ -14,6 +14,7 @@ type Dictionary = Record<string, string>;
 
 const en: Dictionary = {
   balance: 'BALANCE',
+  demoMode: 'DEMO',
   switchGame: 'Switch game',
   provablyFair: 'Provably fair',
   rules: 'Rules',
@@ -115,6 +116,7 @@ const en: Dictionary = {
 
 const hi: Dictionary = {
   balance: 'बैलेंस',
+  demoMode: 'डेमो',
   switchGame: 'खेल बदलें',
   provablyFair: 'प्रमाणित निष्पक्षता',
   rules: 'नियम',
@@ -216,6 +218,7 @@ const hi: Dictionary = {
 
 const ar: Dictionary = {
   balance: 'الرصيد',
+  demoMode: 'تجريبي',
   switchGame: 'تغيير اللعبة',
   provablyFair: 'نزاهة مُثبتة',
   rules: 'القواعد',
