@@ -8,6 +8,6 @@
     ".": "./index.js"
   },
   "dependencies": {
-    "ioredis": "^6.1.1"
+    "ioredis": "^6.2.0"
   }
 }
